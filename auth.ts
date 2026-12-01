@@ -1,5 +1,7 @@
 import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
+import { getToken } from "next-auth/jwt";
+import { headers } from "next/headers";
 
 const githubClientId =
 	process.env.GITHUB_ID!
@@ -13,7 +15,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 			clientSecret: githubClientSecret,
 			authorization: {
 				params: {
-					scope: "read:user user:email repo",
+					scope: "read:user",
 				},
 			},
 		}),
@@ -93,8 +95,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 					(token.displayName as string | undefined) ?? session.user.name;
 			}
 
-			session.accessToken = token.accessToken as string | undefined;
 			return session;
 		},
 	},
 });
+
+export async function getServerAccessToken() {
+	const token = await getToken({ req: { headers: await headers() } });
+	return typeof token?.accessToken === "string" ? token.accessToken : undefined;
+}
