@@ -86,6 +86,7 @@ export function ActivityHeatmap({
 	days,
 	filter,
 	selectedDate,
+	highlightActiveDays = false,
 	onSelect,
 	onDayClick,
 	canClickDay,
@@ -93,6 +94,7 @@ export function ActivityHeatmap({
 	days: ActivityDay[];
 	filter: ActivityFilter;
 	selectedDate: string | null;
+	highlightActiveDays?: boolean;
 	onSelect: (day: ActivityDay) => void;
 	onDayClick?: (day: ActivityDay) => void;
 	canClickDay?: (day: ActivityDay) => boolean;
@@ -183,22 +185,22 @@ export function ActivityHeatmap({
 	} as CSSProperties;
 
 	return (
-		<div className="w-full space-y-2">
+		<div className="w-full min-w-0 space-y-2">
 			<div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
 				<span>Minder</span>
 				<div className="flex items-center gap-1">
 					{legendLevels.map((level) => (
 						<span
 							key={level}
-							className={`h-2.5 w-2.5 rounded-[0.1rem] ${intensityClasses[level]}`}
+							className={`aspect-square h-2.5 w-2.5 shrink-0 rounded-[0.1rem] sm:h-3 sm:w-3 ${intensityClasses[level]}`}
 						/>
 					))}
 				</div>
 				<span>Meer</span>
 			</div>
 
-			<div className="w-full overflow-x-auto py-1 sm:overflow-visible">
-				<div className="w-full min-w-160 space-y-1 sm:min-w-0">
+			<div className="w-full overflow-x-auto py-2 xl:overflow-visible">
+				<div className="my-0.5 w-full min-w-160 space-y-1 xl:min-w-0">
 					<div style={gridStyle} className="grid w-full gap-1">
 						{monthByWeek.map((month, weekIndex) => (
 							<div
@@ -214,7 +216,7 @@ export function ActivityHeatmap({
 											delay: Math.min(weekIndex * 0.01, 0.35),
 											ease: [0.22, 1, 0.36, 1],
 										}}
-										className="whitespace-nowrap text-xs font-medium text-muted-foreground"
+										className="whitespace-nowrap text-[11px] font-medium text-muted-foreground sm:text-xs"
 									>
 										{month.label}
 									</motion.span>
@@ -225,13 +227,13 @@ export function ActivityHeatmap({
 
 					<div style={gridStyle} className="grid w-full gap-1">
 						{weeks.map((week, weekIndex) => (
-							<div key={weekIndex} className="grid w-full grid-rows-7 gap-1">
+							<div key={weekIndex} className="grid w-full grid-cols-1 gap-1">
 								{week.map((day, dayIndex) => {
 									if (!day) {
 										return (
 											<div
 												key={`${weekIndex}-${dayIndex}`}
-												className="h-2.5 w-full"
+												className="aspect-square w-full"
 											/>
 										);
 									}
@@ -244,7 +246,13 @@ export function ActivityHeatmap({
 												? day.pullRequests
 												: day.commits + day.pullRequests;
 
-									const intensity = getIntensity(total);
+									const isActiveDay =
+										day.active || day.commits + day.pullRequests > 0;
+									const intensity = highlightActiveDays
+										? isActiveDay
+											? 3
+											: 0
+										: getIntensity(total);
 									const isSelected = selectedDate === day.date;
 
 									return (
@@ -270,12 +278,12 @@ export function ActivityHeatmap({
 												onDayClick?.(day);
 											}}
 											onMouseEnter={() => onSelect(day)}
-											className={`h-2.5 w-full origin-center rounded-[0.1rem] transition-colors duration-150 ${
+											className={`aspect-square w-full origin-center rounded-[0.1rem] transition-colors duration-150 ${
 												intensityClasses[intensity]
 											} ${
 												isSelected
-													? "z-20 ring-2 ring-foreground/80"
-													: "hover:z-20"
+													? "z-20 ring-1 ring-inset ring-foreground/80"
+													: "hover:z-20 hover:ring-1 hover:ring-inset hover:ring-foreground/60"
 											} ${clickable ? "cursor-pointer" : "cursor-default"}`}
 										/>
 									);

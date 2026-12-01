@@ -67,21 +67,26 @@ function toUtcDateKey(dateValue: string | Date) {
 	return date.toISOString().slice(0, 10);
 }
 
-function getRollingRange(referenceYear?: number) {
+function getTodayUtcStart() {
 	const now = new Date();
+	return new Date(
+		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+	);
+}
+
+function getRollingRange(referenceYear?: number) {
+	const today = getTodayUtcStart();
+	const currentYear = today.getUTCFullYear();
+
 	const endYear =
 		typeof referenceYear === "number" &&
 		referenceYear >= 2000 &&
-		referenceYear < now.getUTCFullYear()
+		referenceYear < currentYear
 			? referenceYear
-			: now.getUTCFullYear();
+			: currentYear;
 
 	const end =
-		endYear === now.getUTCFullYear()
-			? new Date(
-					Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-				)
-			: new Date(Date.UTC(endYear, 11, 31));
+		endYear === currentYear ? today : new Date(Date.UTC(endYear, 11, 31));
 
 	const start = new Date(
 		Date.UTC(end.getUTCFullYear() - 1, end.getUTCMonth(), end.getUTCDate()),
@@ -589,10 +594,11 @@ const loadActivity = async (input: LoaderInput) => {
 };
 
 export async function getGitHubActivity(input: LoaderInput) {
-	const cacheKey = `github-activity-${input.login ?? "anon"}-${input.year}`;
+	const todayUtc = toUtcDateKey(getTodayUtcStart());
+	const cacheKey = `github-activity-${input.login ?? "anon"}-${input.year}-${todayUtc}`;
 	const cachedFn = unstable_cache(loadActivity, [cacheKey], {
 		revalidate: 900,
-		tags: ["github-activity"],
+		tags: ["github-activity", `github-activity-${todayUtc}`],
 	});
 	return cachedFn(input);
 }
