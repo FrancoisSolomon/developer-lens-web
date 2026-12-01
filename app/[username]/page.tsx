@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import * as motion from "framer-motion/client";
 
-import { auth } from "@/auth";
+import { auth, getServerAccessToken } from "@/auth";
 import { CompactHeatmapPanel } from "@/components/CompactHeatmapPanel";
 import { getGitHubActivity } from "@/lib/github";
 
@@ -48,6 +48,11 @@ export default async function UsernamePage({ params }: UsernamePageProps) {
 		redirect("/");
 	}
 
+	const accessToken = await getServerAccessToken();
+	if (!accessToken) {
+		redirect("/");
+	}
+
 	const login = session.user.login ?? session.user.name ?? "ontwikkelaar";
 
 	if (username.toLowerCase() !== login.toLowerCase()) {
@@ -59,7 +64,7 @@ export default async function UsernamePage({ params }: UsernamePageProps) {
 		login,
 		name: session.user.name,
 		avatarUrl: session.user.avatarUrl ?? session.user.image,
-		accessToken: session.accessToken,
+		accessToken,
 	});
 
 	return (

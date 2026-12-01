@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { auth } from "@/auth";
+import { auth, getServerAccessToken } from "@/auth";
 import { getGitHubActivity } from "@/lib/github";
 
 export const dynamic = "force-dynamic";
@@ -13,19 +13,30 @@ export async function GET(request: Request) {
 	}
 
 	const { searchParams } = new URL(request.url);
-	const year = Number(searchParams.get("year") ?? new Date().getFullYear());
+	const currentYear = new Date().getFullYear();
+	const rawYear = searchParams.get("year");
+	const year = rawYear === null ? currentYear : Number(rawYear);
+
+	if (!Number.isInteger(year) || year < 2000 || year > currentYear) {
+		return NextResponse.json({ error: "Invalid year" }, { status: 400 });
+	}
+
+	const accessToken = await getServerAccessToken();
+	if (!accessToken) {
+		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+	}
 
 	const snapshot = await getGitHubActivity({
 		year,
 		login: session.user.login ?? session.user.name ?? "developer",
 		name: session.user.name,
 		avatarUrl: session.user.avatarUrl ?? session.user.image,
-		accessToken: session.accessToken,
+		accessToken,
 	});
 
 	return NextResponse.json(snapshot, {
 		headers: {
-			"Cache-Control": "private, max-age=300, stale-while-revalidate=600",
+			"Cache-Control": "private, no-store",
 		},
 	});
 }
