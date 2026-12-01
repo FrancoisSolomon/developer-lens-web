@@ -19,7 +19,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 			clientSecret: githubClientSecret,
 			authorization: {
 				params: {
-					scope: "read:user",
+					scope: "read:user repo",
 				},
 			},
 		}),
