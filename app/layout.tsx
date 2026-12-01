@@ -9,6 +9,7 @@ export const metadata: Metadata = {
 		default: "Developer Lens",
 		template: "%s | Developer Lens",
 	},
+	manifest: "/manifest.json",
 	description:
 		"Visualiseer je jaarlijkse GitHub-commits, pull requests en ontwikkelpatronen in een compact overzicht.",
 	applicationName: "Developer Lens",
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
 		"activiteit",
 		"ontwikkelaar",
 	],
-	manifest: "/manifest.webmanifest",
+	icons: { apple: "/icons/icon-192x192.png" },
 	openGraph: {
 		type: "website",
 		locale: "nl_NL",
