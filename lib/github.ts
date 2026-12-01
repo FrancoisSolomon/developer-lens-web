@@ -61,18 +61,41 @@ type LoaderInput = {
 
 const monthFormatter = new Intl.DateTimeFormat("en", { month: "long" });
 
-function getYearRange(year: number) {
-	const start = new Date(Date.UTC(year, 0, 1));
-	const end = new Date(Date.UTC(year, 11, 31, 23, 59, 59));
-	return {
-		start: start.toISOString().slice(0, 10),
-		end: end.toISOString().slice(0, 10),
-	};
+function toUtcDateKey(dateValue: string | Date) {
+	const date = typeof dateValue === "string" ? new Date(dateValue) : dateValue;
+	if (Number.isNaN(date.getTime())) return "";
+	return date.toISOString().slice(0, 10);
 }
 
-function toDateKey(dateValue: string | Date) {
-	const date = typeof dateValue === "string" ? new Date(dateValue) : dateValue;
-	return date.toISOString().slice(0, 10);
+function getRollingRange(referenceYear?: number) {
+	const now = new Date();
+	const endYear =
+		typeof referenceYear === "number" &&
+		referenceYear >= 2000 &&
+		referenceYear < now.getUTCFullYear()
+			? referenceYear
+			: now.getUTCFullYear();
+
+	const end =
+		endYear === now.getUTCFullYear()
+			? new Date(
+					Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+				)
+			: new Date(Date.UTC(endYear, 11, 31));
+
+	const start = new Date(
+		Date.UTC(end.getUTCFullYear() - 1, end.getUTCMonth(), end.getUTCDate()),
+	);
+	if (start.getUTCMonth() !== end.getUTCMonth()) {
+		start.setTime(Date.UTC(end.getUTCFullYear() - 1, end.getUTCMonth() + 1, 0));
+	}
+
+	return {
+		startDate: start,
+		endDate: end,
+		start: toUtcDateKey(start),
+		end: toUtcDateKey(end),
+	};
 }
 
 function capitalizeWords(value: string) {
@@ -85,10 +108,8 @@ function capitalizeWords(value: string) {
 	);
 }
 
-function createCalendarDays(year: number) {
-	const start = new Date(Date.UTC(year, 0, 1));
-	const end = new Date(Date.UTC(year, 11, 31));
-	const offset = start.getUTCDay();
+function createRollingCalendarDays(startDate: Date, endDate: Date) {
+	const offset = startDate.getUTCDay();
 	const days: ActivityDay[] = [];
 
 	for (let index = 0; index < offset; index += 1) {
@@ -105,15 +126,15 @@ function createCalendarDays(year: number) {
 	}
 
 	for (
-		let cursor = new Date(start);
-		cursor <= end;
+		let cursor = new Date(startDate);
+		cursor <= endDate;
 		cursor.setUTCDate(cursor.getUTCDate() + 1)
 	) {
 		const dayIndex = cursor.getUTCDay();
 		const index = days.length;
 
 		days.push({
-			date: cursor.toISOString().slice(0, 10),
+			date: toUtcDateKey(cursor),
 			commits: 0,
 			pullRequests: 0,
 			items: [],
@@ -153,12 +174,13 @@ function calculateStreak(days: ActivityDay[]) {
 
 function buildSnapshot(
 	year: number,
+	startDate: Date,
+	endDate: Date,
 	profile: GithubProfile,
 	commits: ActivityItem[],
 	pullRequests: ActivityItem[],
-	previousYearTotals?: { commits: number; pullRequests: number },
 ): GitHubActivitySnapshot {
-	const days = createCalendarDays(year);
+	const days = createRollingCalendarDays(startDate, endDate);
 	const dayMap = new Map(
 		days.filter((day) => day.date).map((day) => [day.date, day]),
 	);
@@ -211,7 +233,8 @@ function buildSnapshot(
 	}
 
 	const mostActiveMonthIndex =
-		[...monthCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+		[...monthCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ??
+		endDate.getUTCMonth();
 	const streak = calculateStreak(days.filter((day) => day.date));
 	const pullRequestStateCounts = pullRequests.reduce(
 		(accumulator, item) => {
@@ -237,29 +260,20 @@ function buildSnapshot(
 			currentStreak: streak.current,
 			longestStreak: streak.longest,
 			mostActiveMonth: monthFormatter.format(
-				new Date(Date.UTC(year, mostActiveMonthIndex, 1)),
+				new Date(Date.UTC(endDate.getUTCFullYear(), mostActiveMonthIndex, 1)),
 			),
 			mostActiveRepository: bestRepository,
 			pullRequestStateCounts,
-			yearDelta:
-				previousYearTotals &&
-				previousYearTotals.commits + previousYearTotals.pullRequests > 0
-					? Math.round(
-							((totalCommits +
-								totalPullRequests -
-								(previousYearTotals.commits +
-									previousYearTotals.pullRequests)) /
-								(previousYearTotals.commits +
-									previousYearTotals.pullRequests)) *
-								100,
-						)
-					: undefined,
 		},
 	};
 }
 
-async function fetchCommitEvents(login: string, token: string, year: number) {
-	const { start, end } = getYearRange(year);
+async function fetchCommitEvents(
+	login: string,
+	token: string,
+	start: string,
+	end: string,
+) {
 	const commits: ActivityItem[] = [];
 	const seen = new Set<string>();
 
@@ -286,6 +300,7 @@ async function fetchCommitEvents(login: string, token: string, year: number) {
 				commit?: {
 					message?: string;
 					committer?: { date?: string };
+					author?: { date?: string };
 				};
 				repository?: { full_name?: string };
 			}>;
@@ -296,10 +311,15 @@ async function fetchCommitEvents(login: string, token: string, year: number) {
 		for (const item of items) {
 			const url = item.html_url;
 			const message = item.commit?.message?.split("\n")[0] ?? "Commit";
-			const date = item.commit?.committer?.date;
+			const rawDate = item.commit?.author?.date ?? item.commit?.committer?.date;
 			const repo = item.repository?.full_name ?? "unknown/repository";
 
-			if (!url || !date || seen.has(url)) {
+			if (!url || !rawDate || seen.has(url)) {
+				continue;
+			}
+
+			const dateKey = toUtcDateKey(rawDate);
+			if (!dateKey || dateKey < start || dateKey > end) {
 				continue;
 			}
 
@@ -309,7 +329,7 @@ async function fetchCommitEvents(login: string, token: string, year: number) {
 				repo: capitalizeWords(repo),
 				title: message,
 				message,
-				date: toDateKey(date),
+				date: dateKey,
 				url,
 			});
 		}
@@ -350,9 +370,9 @@ async function fetchViewerProfile(token: string) {
 async function fetchPullRequestEvents(
 	login: string,
 	token: string,
-	year: number,
+	start: string,
+	end: string,
 ) {
-	const { start, end } = getYearRange(year);
 	const pullRequests: ActivityItem[] = [];
 	const seen = new Map<string, ActivityItem>();
 
@@ -425,12 +445,15 @@ async function fetchPullRequestEvents(
 
 			for (const node of nodes) {
 				const url = node.url;
-				const createdAt = node.createdAt;
-				const mergedAt = node.mergedAt;
-				const eventDate =
-					mergedAt && mergedAt.startsWith(String(year)) ? mergedAt : createdAt;
+				const createdKey = node.createdAt ? toUtcDateKey(node.createdAt) : "";
+				const mergedKey = node.mergedAt ? toUtcDateKey(node.mergedAt) : "";
 
-				if (!url || !eventDate) {
+				const eventKey =
+					mergedKey && mergedKey >= start && mergedKey <= end
+						? mergedKey
+						: createdKey;
+
+				if (!url || !eventKey || eventKey < start || eventKey > end) {
 					continue;
 				}
 
@@ -440,7 +463,7 @@ async function fetchPullRequestEvents(
 						node.repository?.nameWithOwner ?? "unknown/repository",
 					),
 					title: node.title ?? "Pull request",
-					date: toDateKey(eventDate),
+					date: eventKey,
 					url,
 					state:
 						node.state === "MERGED"
@@ -471,13 +494,14 @@ async function fetchPullRequestEvents(
 }
 
 function createDemoActivity(year: number, login = "developer") {
+	const { startDate, endDate } = getRollingRange(year);
 	const profile: GithubProfile = {
 		login,
 		name: login,
 		avatarUrl: `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(login)}`,
 	};
 
-	const days = createCalendarDays(year);
+	const days = createRollingCalendarDays(startDate, endDate);
 	const items: ActivityItem[] = [];
 
 	days.forEach((day, index) => {
@@ -513,6 +537,8 @@ function createDemoActivity(year: number, login = "developer") {
 
 	return buildSnapshot(
 		year,
+		startDate,
+		endDate,
 		profile,
 		items.filter((item) => item.kind === "commit"),
 		items.filter((item) => item.kind === "pull-request"),
@@ -537,15 +563,11 @@ const loadActivity = async (input: LoaderInput) => {
 		return createDemoActivity(input.year, login ?? "developer");
 	}
 
-	const [commits, pullRequests, previousYearActivity] = await Promise.all([
-		fetchCommitEvents(login, input.accessToken, input.year),
-		fetchPullRequestEvents(login, input.accessToken, input.year),
-		input.year > 2000
-			? Promise.all([
-					fetchCommitEvents(login, input.accessToken, input.year - 1),
-					fetchPullRequestEvents(login, input.accessToken, input.year - 1),
-				])
-			: Promise.resolve([[], []] as const),
+	const { startDate, endDate, start, end } = getRollingRange(input.year);
+
+	const [commits, pullRequests] = await Promise.all([
+		fetchCommitEvents(login, input.accessToken, start, end),
+		fetchPullRequestEvents(login, input.accessToken, start, end),
 	]);
 
 	const profile: GithubProfile = {
@@ -556,31 +578,24 @@ const loadActivity = async (input: LoaderInput) => {
 			`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(login)}`,
 	};
 
-	const previousTotals =
-		previousYearActivity.length === 2
-			? {
-					commits: previousYearActivity[0].length,
-					pullRequests: previousYearActivity[1].length,
-				}
-			: undefined;
-
 	return buildSnapshot(
 		input.year,
+		startDate,
+		endDate,
 		profile,
 		commits,
 		pullRequests,
-		previousTotals,
 	);
 };
 
-export const getGitHubActivity = unstable_cache(
-	loadActivity,
-	["github-activity"],
-	{
+export async function getGitHubActivity(input: LoaderInput) {
+	const cacheKey = `github-activity-${input.login ?? "anon"}-${input.year}`;
+	const cachedFn = unstable_cache(loadActivity, [cacheKey], {
 		revalidate: 900,
 		tags: ["github-activity"],
-	},
-);
+	});
+	return cachedFn(input);
+}
 
 export function formatActivityCaption(snapshot: GitHubActivitySnapshot) {
 	return [
