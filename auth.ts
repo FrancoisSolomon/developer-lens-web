@@ -7,8 +7,12 @@ const githubClientId =
 	process.env.GITHUB_ID!
 const githubClientSecret =
 	process.env.GITHUB_SECRET!
+const authSecret = process.env.AUTH_SECRET;
+const secureCookie = process.env.NODE_ENV === "production";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+	secret: authSecret,
+	useSecureCookies: secureCookie,
 	providers: [
 		GitHub({
 			clientId: githubClientId,
@@ -101,6 +105,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 });
 
 export async function getServerAccessToken() {
-	const token = await getToken({ req: { headers: await headers() } });
+	const token = await getToken({
+		req: { headers: await headers() },
+		secret: authSecret,
+		secureCookie,
+	});
 	return typeof token?.accessToken === "string" ? token.accessToken : undefined;
 }
