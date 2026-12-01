@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
+import AunSignature from "@/components/AunSignature";
 
 export const metadata: Metadata = {
 	title: {
@@ -62,8 +63,11 @@ export default function RootLayout({
 					enableSystem
 					disableTransitionOnChange
 				>
-					<div className="flex min-h-screen w-full flex-1 flex-col items-center justify-center px-4 py-6 md:px-10 lg:px-16 xl:px-24 2xl:px-32">
-						{children}
+					<div className="flex min-h-screen w-full flex-1 flex-col items-center justify-between px-4 pb-8 md:px-10 lg:px-16 xl:px-24 2xl:px-32">
+						<div className="flex w-full flex-1 flex-col items-center justify-center">
+							{children}
+						</div>
+						<AunSignature href="https://www.aundevelopment.dev/?utm_source=developer-lens&utm_medium=referral" />
 					</div>
 				</ThemeProvider>
 				<Analytics />
